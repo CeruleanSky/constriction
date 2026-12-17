@@ -41,17 +41,18 @@ numpy = ">=2.0,<3.0"
 python = ">=3.16"
 
 [tool.poetry.group.dev.dependencies]
-autopep8 = "*"
-flake8 = "^7.1.1"
 maturin = "^1.7.1"
-pdoc3 = "^0.11.1"
-pylint = "^3.2.7"
-pytest = "^8.3.2"
-pytest-runner = "*"
-scipy = ">=1.17.0"
-toml = "^0.10.2"
-wheel = "*"
-twine = "^6.2.0"
+# Keep only what you still need for local development; the CI build no longer uses these.
+# autopep8 = "*"
+# flake8 = "^7.1.1"
+# pdoc3 = "^0.11.1"
+# pylint = "^3.2.7"
+# pytest = "^8.3.2"
+# pytest-runner = "*"
+# scipy = ">=1.17.0"
+# toml = "^0.10.2"
+# wheel = "*"
+# twine = "^6.2.0"
 
 [build-system]
 authors = ["Robert Bamler <robert.bamler@uni-tuebingen.de>"]
