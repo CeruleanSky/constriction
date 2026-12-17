@@ -1,4 +1,4 @@
-name: build-wheel
+name: build-wheel-py316
 
 on:
   workflow_dispatch:
@@ -8,6 +8,9 @@ on:
 
 env:
   CARGO_TERM_COLOR: always
+  # Critical for building against a Python newer than PyO3's declared maximum
+  PYO3_USE_ABI3_FORWARD_COMPATIBILITY: "1"
+  UNSAFE_PYO3_SKIP_VERSION_CHECK: "1"
 
 jobs:
   build-windows-wheel:
@@ -25,41 +28,68 @@ jobs:
         with:
           python-version: "3.16.0-alpha.2"
 
-      - name: Show Python version
+      - name: Show Python info
         run: |
           python --version
-          python -c "import sys; print(sys.executable)"
+          python -c "import sys; print(sys.executable); print(sys.version)"
 
-      # Optional: regenerate poetry.lock so it matches the updated pyproject.toml.
-      # Safe to keep even if you later delete poetry.lock from the repo.
-      - name: Regenerate poetry.lock (if present)
+      # Force PyO3 + numpy crates to the absolute latest from git main.
+      # This is required because released PyO3 only goes up to 3.15.
+      - name: Override pyo3 / numpy to latest git main
         shell: bash
         run: |
-          if [ -f poetry.lock ]; then
-            python -m pip install --upgrade pip poetry
-            poetry lock --no-update || poetry lock
-          else
-            echo "No poetry.lock found – skipping."
+          set -euo pipefail
+
+          # Make sure we have a [patch.crates-io] section
+          if ! grep -q '^\[patch\.crates-io\]' Cargo.toml; then
+            echo "" >> Cargo.toml
+            echo "[patch.crates-io]" >> Cargo.toml
           fi
 
-      - name: Build wheel with maturin
+          # Force the two crates that matter for Python bindings
+          cat >> Cargo.toml << 'EOF'
+          pyo3 = { git = "https://github.com/PyO3/pyo3", branch = "main" }
+          pyo3-ffi = { git = "https://github.com/PyO3/pyo3", branch = "main" }
+          pyo3-macros = { git = "https://github.com/PyO3/pyo3", branch = "main" }
+          pyo3-macros-backend = { git = "https://github.com/PyO3/pyo3", branch = "main" }
+          pyo3-build-config = { git = "https://github.com/PyO3/pyo3", branch = "main" }
+          numpy = { git = "https://github.com/PyO3/rust-numpy", branch = "main" }
+          EOF
+
+          echo "===== Cargo.toml after patch ====="
+          cat Cargo.toml
+          echo "=================================="
+
+          # Make cargo pick up the new sources
+          cargo update -p pyo3 -p numpy || true
+          cargo fetch
+
+      - name: Build wheel with maturin (against Python 3.16.0a2)
         uses: PyO3/maturin-action@v1
         with:
           command: build
-          args: --release --strip --features pybindings -i python
+          # Use the exact interpreter we just installed
+          args: >-
+            --release
+            --strip
+            --features pybindings
+            -i ${{ env.pythonLocation }}\python.exe
+        env:
+          # Re-export for the maturin process
+          PYO3_USE_ABI3_FORWARD_COMPATIBILITY: "1"
+          UNSAFE_PYO3_SKIP_VERSION_CHECK: "1"
+          # Help the linker find the correct python3XX.lib / python316.dll
+          PYO3_PYTHON: ${{ env.pythonLocation }}\python.exe
 
-      - name: List wheels
+      - name: List produced wheels
         shell: bash
         run: |
-          ls -lh target/wheels/
-          echo "----"
-          python -m pip install twine
-          twine check target/wheels/*.whl || true
+          ls -lh target/wheels/ || true
+          find target/wheels -name '*.whl' -print || true
 
       - name: Upload wheel artifact
         uses: actions/upload-artifact@v4
         with:
-          name: wheels-windows
+          name: wheels-windows-py316a2
           path: target/wheels/*.whl
           if-no-files-found: error
-
